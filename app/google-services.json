@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "847901699790",
+    "project_id": "mobiletrafficviolationapp",
+    "storage_bucket": "mobiletrafficviolationapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:847901699790:android:0c0fc16d6bca0e9173aa9f",
+        "android_client_info": {
+          "package_name": "com.atharva.trafficviolationapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCG5uRtim6MhChQ5uqR2tf3DilLytUXTMg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
