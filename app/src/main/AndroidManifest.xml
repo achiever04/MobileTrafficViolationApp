@@ -6,9 +6,6 @@
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
-    <uses-feature
-        android:name="android.hardware.camera"
-        android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- For picking media from storage (not required on Android 13+) -->
@@ -41,5 +38,10 @@
             </intent-filter>
         </activity>
 
+        <!-- Admin dashboard for officers -->
+        <activity
+            android:name=".activities.AdminActivity"
+            android:exported="true"
+            android:theme="@style/Theme.MobileTrafficViolationApp" />
     </application>
 </manifest>

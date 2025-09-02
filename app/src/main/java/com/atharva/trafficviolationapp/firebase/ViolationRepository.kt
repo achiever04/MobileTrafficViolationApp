@@ -4,12 +4,10 @@ import android.net.Uri
 import com.atharva.trafficviolationapp.models.Violation
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.storage.FirebaseStorage
+import kotlinx.coroutines.tasks.await
 
-/**
- * A simple manager for uploading media and CRUD operations on "violations" collection.
- * Uses callback-style completion so you don't need extra coroutine Play Services libs.
- */
 class ViolationRepository(
     private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
     private val storage: FirebaseStorage = FirebaseStorage.getInstance(),
@@ -18,70 +16,106 @@ class ViolationRepository(
 
     private val violationsRef = firestore.collection("violations")
 
-    /**
-     * Uploads media (image/video) to Firebase Storage.
-     * - uri: file Uri selected by user
-     * - type: "image" or "video" (to pick extension)
-     * - onComplete: returns download URL or null on failure
-     */
-    fun uploadMedia(uri: Uri, type: String, onComplete: (downloadUrl: String?) -> Unit) {
-        val ext = if (type.lowercase() == "video") "mp4" else "jpg"
-        val fileName = "violations/${System.currentTimeMillis()}.$ext"
-        val ref = storage.reference.child(fileName)
+    // ✅ Upload media (image/video) and return download URL
+    suspend fun uploadMedia(uri: Uri, type: String): String? {
+        return try {
+            val ext = if (type.lowercase() == "video") "mp4" else "jpg"
+            val fileName = "violations/${System.currentTimeMillis()}.$ext"
+            val ref = storage.reference.child(fileName)
 
-        ref.putFile(uri)
-            .addOnSuccessListener {
-                ref.downloadUrl
-                    .addOnSuccessListener { url -> onComplete(url.toString()) }
-                    .addOnFailureListener { _ -> onComplete(null) }
-            }
-            .addOnFailureListener { _ ->
-                onComplete(null)
-            }
+            ref.putFile(uri).await()
+            ref.downloadUrl.await().toString()
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
     }
 
-    /**
-     * Creates a new violation document in Firestore.
-     * - violation: Violation object (id will be set by Firestore)
-     * - onComplete: success boolean and optional Exception
-     */
-    fun reportViolation(violation: Violation, onComplete: (success: Boolean, error: Exception?) -> Unit) {
-        // ensure reporterUid exists
-        val v = violation.copy(reporterUid = if (violation.reporterUid.isBlank()) (auth.currentUser?.uid ?: "anonymous") else violation.reporterUid)
-        violationsRef.add(v)
-            .addOnSuccessListener { docRef ->
-                // update the id field inside document for easy retrieval later
-                violationsRef.document(docRef.id).update("id", docRef.id)
-                    .addOnSuccessListener { onComplete(true, null) }
-                    .addOnFailureListener { e -> onComplete(false, e) }
-            }
-            .addOnFailureListener { e ->
-                onComplete(false, e)
-            }
+    // ✅ Save violation to Firestore
+    suspend fun reportViolation(violation: Violation): Boolean {
+        return try {
+            val v = violation.copy(
+                reporterUid = if (violation.reporterUid.isBlank()) {
+                    auth.currentUser?.uid ?: "anonymous"
+                } else violation.reporterUid
+            )
+
+            val docRef = violationsRef.add(v).await()
+            violationsRef.document(docRef.id).update("id", docRef.id).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
     }
 
-    /**
-     * Fetch all violations (use for admin UI).
-     * - onComplete returns a List<Violation>.
-     */
-    fun getAllViolations(onComplete: (List<Violation>) -> Unit) {
-        violationsRef.get()
-            .addOnSuccessListener { snapshot ->
-                val list = snapshot.toObjects(Violation::class.java)
-                onComplete(list)
-            }
-            .addOnFailureListener {
-                onComplete(emptyList())
-            }
+    // ✅ Get all violations (ordered by newest first)
+    suspend fun getAllViolations(): List<Violation> {
+        return try {
+            val snapshot = violationsRef
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .get().await()
+            snapshot.toObjects(Violation::class.java)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
     }
 
-    /**
-     * Update status (e.g., pending -> verified/rejected)
-     */
-    fun updateStatus(id: String, newStatus: String, onComplete: (success: Boolean, error: Exception?) -> Unit) {
-        violationsRef.document(id)
-            .update("status", newStatus)
-            .addOnSuccessListener { onComplete(true, null) }
-            .addOnFailureListener { e -> onComplete(false, e) }
+    // ✅ Get violations of current user only
+    suspend fun getUserViolations(): List<Violation> {
+        return try {
+            val uid = auth.currentUser?.uid ?: return emptyList()
+            val snapshot = violationsRef
+                .whereEqualTo("reporterUid", uid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .get().await()
+            snapshot.toObjects(Violation::class.java)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    // ✅ Update status (verified/rejected)
+    suspend fun updateStatus(id: String, newStatus: String): Boolean {
+        return try {
+            violationsRef.document(id).update(
+                mapOf(
+                    "status" to newStatus,
+                    "updatedAt" to com.google.firebase.Timestamp.now(),
+                    "verifiedBy" to (auth.currentUser?.uid ?: "system")
+                )
+            ).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // ✅ Update any violation fields dynamically
+    suspend fun updateViolation(id: String, updates: Map<String, Any?>): Boolean {
+        return try {
+            val updatesWithTimestamp = updates.toMutableMap().apply {
+                this["updatedAt"] = com.google.firebase.Timestamp.now()
+            }
+            violationsRef.document(id).update(updatesWithTimestamp).await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+    }
+
+    // ✅ Delete a violation (in case admin needs cleanup)
+    suspend fun deleteViolation(id: String): Boolean {
+        return try {
+            violationsRef.document(id).delete().await()
+            true
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
     }
 }
