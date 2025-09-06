@@ -5,7 +5,7 @@ import com.google.firebase.Timestamp
 data class Violation(
     val id: String = "",                  // Firestore doc ID
     val reporterUid: String = "",         // UID of reporting user
-    val mediaUrl: String = "",            // Link to uploaded image/video
+    val mediaBase64: String = "",         // 📌 Media stored as Base64 (instead of URL)
     val mediaType: String = "image",      // "image" or "video"
     val plate: String = "",               // Detected license plate
     val latitude: Double? = null,         // Location latitude

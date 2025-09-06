@@ -1,30 +1,30 @@
 package com.atharva.trafficviolationapp.firebase
 
+import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import com.atharva.trafficviolationapp.models.Violation
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import com.google.firebase.storage.FirebaseStorage
+import com.google.firebase.Timestamp
 import kotlinx.coroutines.tasks.await
 
 class ViolationRepository(
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(),
-    private val storage: FirebaseStorage = FirebaseStorage.getInstance(),
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
+    private val violationsRef = FirebaseFirestore.getInstance().collection("violations")
 
-    private val violationsRef = firestore.collection("violations")
-
-    // ✅ Upload media (image/video) and return download URL
-    suspend fun uploadMedia(uri: Uri, type: String): String? {
+    // ✅ Convert any selected file (image/video) to Base64
+    fun uploadMediaAsBase64(context: Context, uri: Uri, mediaType: String): String? {
         return try {
-            val ext = if (type.lowercase() == "video") "mp4" else "jpg"
-            val fileName = "violations/${System.currentTimeMillis()}.$ext"
-            val ref = storage.reference.child(fileName)
+            val inputStream = context.contentResolver.openInputStream(uri)
+            val bytes = inputStream?.readBytes()
+            inputStream?.close()
 
-            ref.putFile(uri).await()
-            ref.downloadUrl.await().toString()
+            if (bytes != null) {
+                Base64.encodeToString(bytes, Base64.DEFAULT)
+            } else null
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -34,10 +34,13 @@ class ViolationRepository(
     // ✅ Save violation to Firestore
     suspend fun reportViolation(violation: Violation): Boolean {
         return try {
+            val reporterId = violation.reporterUid.ifBlank {
+                auth.currentUser?.uid ?: "anonymous"
+            }
+
             val v = violation.copy(
-                reporterUid = if (violation.reporterUid.isBlank()) {
-                    auth.currentUser?.uid ?: "anonymous"
-                } else violation.reporterUid
+                reporterUid = reporterId,
+                createdAt = violation.createdAt, // Violation model already ensures default
             )
 
             val docRef = violationsRef.add(v).await()
@@ -83,7 +86,7 @@ class ViolationRepository(
             violationsRef.document(id).update(
                 mapOf(
                     "status" to newStatus,
-                    "updatedAt" to com.google.firebase.Timestamp.now(),
+                    "updatedAt" to Timestamp.now(),
                     "verifiedBy" to (auth.currentUser?.uid ?: "system")
                 )
             ).await()
@@ -95,10 +98,11 @@ class ViolationRepository(
     }
 
     // ✅ Update any violation fields dynamically
+    @Suppress("unused")
     suspend fun updateViolation(id: String, updates: Map<String, Any?>): Boolean {
         return try {
             val updatesWithTimestamp = updates.toMutableMap().apply {
-                this["updatedAt"] = com.google.firebase.Timestamp.now()
+                this["updatedAt"] = Timestamp.now()
             }
             violationsRef.document(id).update(updatesWithTimestamp).await()
             true
@@ -109,6 +113,7 @@ class ViolationRepository(
     }
 
     // ✅ Delete a violation (in case admin needs cleanup)
+    @Suppress("unused")
     suspend fun deleteViolation(id: String): Boolean {
         return try {
             violationsRef.document(id).delete().await()

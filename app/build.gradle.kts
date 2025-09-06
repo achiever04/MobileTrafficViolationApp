@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "com.atharva.trafficviolationapp"
-    compileSdk = 34   // ✅ stable version
+    compileSdk = 35   // 🔹 bumped from 34 → 35
 
     defaultConfig {
         applicationId = "com.atharva.trafficviolationapp"
         minSdk = 30
-        targetSdk = 34
+        targetSdk = 35   // 🔹 bumped from 34 → 35
         versionCode = 1
         versionName = "1.0"
 
@@ -56,6 +56,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3:1.3.0")
+    implementation(libs.androidx.foundation)
 
     // Testing
     testImplementation("junit:junit:4.13.2")

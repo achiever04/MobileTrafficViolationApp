@@ -2,11 +2,18 @@ package com.atharva.trafficviolationapp.adapters
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import coil.compose.rememberAsyncImagePainter
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.util.Base64
+import android.graphics.BitmapFactory
 import com.atharva.trafficviolationapp.models.Violation
 
 @Composable
@@ -54,16 +61,49 @@ fun ViolationItem(violation: Violation) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            Spacer(modifier = Modifier.height(8.dp))
+
             // Media preview (only image shown for user)
             if (violation.mediaType == "image") {
-                Image(
-                    painter = rememberAsyncImagePainter(violation.mediaUrl),
-                    contentDescription = "Violation image",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp)
-                        .padding(top = 8.dp)
-                )
+                val base64 = violation.mediaBase64
+                if (!base64.isNullOrBlank()) {
+                    // remember the decoded ImageBitmap so we don't decode every recomposition
+                    val imageBitmap = remember(base64) {
+                        try {
+                            // handle possible "data:image/..;base64,<data>" prefix
+                            val cleaned = base64.substringAfter(',', base64)
+                            val bytes = Base64.decode(cleaned, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                            null
+                        }
+                    }
+
+                    if (imageBitmap != null) {
+                        Image(
+                            bitmap = imageBitmap,
+                            contentDescription = "Violation image",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(200.dp)
+                                .padding(top = 8.dp),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Text(
+                            text = "Image unavailable",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "No image attached",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

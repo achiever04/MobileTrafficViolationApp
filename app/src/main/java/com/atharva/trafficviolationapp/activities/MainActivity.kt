@@ -30,7 +30,7 @@ import com.atharva.trafficviolationapp.firebase.ViolationRepository
 import com.atharva.trafficviolationapp.models.Violation
 import com.atharva.trafficviolationapp.adapters.ViolationItem
 import com.atharva.trafficviolationapp.ui.theme.MobileTrafficViolationAppTheme
-import com.google.firebase.Timestamp
+import com.atharva.trafficviolationapp.utils.FirebaseHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +40,14 @@ import java.util.UUID
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // ✅ Step 1: Redirect unauthenticated users
+        if (FirebaseHelper.getCurrentUser() == null) {
+            startActivity(Intent(this, AuthActivity::class.java))
+            finish()
+            return
+        }
+
         setContent {
             MobileTrafficViolationAppTheme {
                 MainScreen()
@@ -185,23 +193,21 @@ fun ReportViolationScreen(modifier: Modifier = Modifier) {
 
                             try {
                                 val id = UUID.randomUUID().toString()
-                                val downloadUrl = repository.uploadMedia(uri, mediaType)
 
-                                if (downloadUrl != null) {
+                                // 🔹 Convert to Base64
+                                val base64 = repository.uploadMediaAsBase64(context, uri, mediaType)
+
+                                if (base64 != null) {
                                     val plateNumber = if (mediaType == "image") {
                                         OCRProcessor.extractPlateFromUri(context, uri)
                                     } else null
 
                                     val violation = Violation(
                                         id = id,
-                                        reporterUid = "anonymous",
-                                        mediaUrl = downloadUrl,
+                                        reporterUid = FirebaseHelper.getCurrentUser()?.uid ?: "anonymous", // ✅ real UID
+                                        mediaBase64 = base64,
                                         mediaType = mediaType,
                                         plate = plateNumber ?: "",
-                                        latitude = null,
-                                        longitude = null,
-                                        status = "pending",
-                                        createdAt = Timestamp.now()
                                     )
 
                                     val success = repository.reportViolation(violation)
@@ -248,7 +254,7 @@ fun ReportViolationScreen(modifier: Modifier = Modifier) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Uploading...")
                 } else {
-                    Text("Upload to Firebase")
+                    Text("Upload")
                 }
             }
         }
