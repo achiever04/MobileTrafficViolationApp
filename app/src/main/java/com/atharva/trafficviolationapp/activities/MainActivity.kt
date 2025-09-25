@@ -25,23 +25,24 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
-import com.atharva.trafficviolationapp.utils.OCRProcessor
+import com.atharva.trafficviolationapp.adapters.ViolationItem
 import com.atharva.trafficviolationapp.firebase.ViolationRepository
 import com.atharva.trafficviolationapp.models.Violation
-import com.atharva.trafficviolationapp.adapters.ViolationItem
 import com.atharva.trafficviolationapp.ui.theme.MobileTrafficViolationAppTheme
 import com.atharva.trafficviolationapp.utils.FirebaseHelper
+import com.atharva.trafficviolationapp.utils.OCRProcessor
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // ✅ Step 1: Redirect unauthenticated users
+        // Redirect unauthenticated users
         if (FirebaseHelper.getCurrentUser() == null) {
             startActivity(Intent(this, AuthActivity::class.java))
             finish()
@@ -61,6 +62,17 @@ fun MainScreen() {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Report, 1 = Violations
     val context = LocalContext.current
 
+    // Check if user is admin
+    var isAdmin by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@LaunchedEffect
+        FirebaseFirestore.getInstance().collection("users").document(uid).get()
+            .addOnSuccessListener { snapshot ->
+                isAdmin = snapshot.getString("role") == "admin"
+            }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.primaryContainer) {
@@ -76,15 +88,17 @@ fun MainScreen() {
                     icon = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Violations") },
                     label = { Text("Violations") }
                 )
-                NavigationBarItem(
-                    selected = false,
-                    onClick = {
-                        val intent = Intent(context, AdminActivity::class.java)
-                        context.startActivity(intent)
-                    },
-                    icon = { Icon(Icons.Default.Person, contentDescription = "Admin") },
-                    label = { Text("Admin") }
-                )
+                if (isAdmin) {
+                    NavigationBarItem(
+                        selected = false,
+                        onClick = {
+                            val intent = Intent(context, AdminActivity::class.java)
+                            context.startActivity(intent)
+                        },
+                        icon = { Icon(Icons.Default.Person, contentDescription = "Admin") },
+                        label = { Text("Admin") }
+                    )
+                }
             }
         }
     ) { padding ->
@@ -106,7 +120,6 @@ fun ReportViolationScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val repository = remember { ViolationRepository() }
 
     val pickLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -192,41 +205,27 @@ fun ReportViolationScreen(modifier: Modifier = Modifier) {
                             status = "Uploading..."
 
                             try {
-                                val id = UUID.randomUUID().toString()
+                                val plateNumber = if (mediaType == "image") {
+                                    OCRProcessor.extractPlateFromUri(context, uri)
+                                } else null
 
-                                // 🔹 Convert to Base64
-                                val base64 = repository.uploadMediaAsBase64(context, uri, mediaType)
+                                val success = FirebaseHelper.uploadAndSaveViolation(
+                                    context = context,
+                                    fileUri = uri,
+                                    mediaType = mediaType,
+                                    plate = plateNumber ?: ""
+                                )
 
-                                if (base64 != null) {
-                                    val plateNumber = if (mediaType == "image") {
-                                        OCRProcessor.extractPlateFromUri(context, uri)
-                                    } else null
-
-                                    val violation = Violation(
-                                        id = id,
-                                        reporterUid = FirebaseHelper.getCurrentUser()?.uid ?: "anonymous", // ✅ real UID
-                                        mediaBase64 = base64,
-                                        mediaType = mediaType,
-                                        plate = plateNumber ?: "",
-                                    )
-
-                                    val success = repository.reportViolation(violation)
-
-                                    withContext(Dispatchers.Main) {
-                                        isUploading = false
-                                        if (success) {
-                                            status = "✅ Uploaded successfully!"
-                                            snackbarHostState.showSnackbar("Upload successful ✅")
-                                        } else {
-                                            status = "❌ Failed to save violation"
-                                            snackbarHostState.showSnackbar("Failed to save violation ❌")
-                                        }
-                                    }
-                                } else {
-                                    withContext(Dispatchers.Main) {
-                                        isUploading = false
-                                        status = "❌ Upload failed"
-                                        snackbarHostState.showSnackbar("Upload failed ❌")
+                                withContext(Dispatchers.Main) {
+                                    isUploading = false
+                                    if (success) {
+                                        status = "✅ Uploaded successfully!"
+                                        snackbarHostState.showSnackbar("Upload successful ✅")
+                                        selectedUri = null
+                                        mediaType = "none"
+                                    } else {
+                                        status = "❌ Failed to save violation"
+                                        snackbarHostState.showSnackbar("Failed to save violation ❌")
                                     }
                                 }
                             } catch (e: Exception) {
@@ -264,14 +263,16 @@ fun ReportViolationScreen(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ViolationsListScreen(modifier: Modifier = Modifier) {
-    val repository = remember { ViolationRepository() }
     var violations by remember { mutableStateOf<List<Violation>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         scope.launch(Dispatchers.IO) {
-            val list = repository.getUserViolations()
+            val list = FirebaseHelper.getCurrentUser()?.uid?.let {
+                ViolationRepository().getUserViolations()
+            } ?: emptyList()
+
             withContext(Dispatchers.Main) {
                 violations = list
                 isLoading = false

@@ -8,11 +8,11 @@
         android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- For picking media from storage (not required on Android 13+) -->
+    <!-- Read media files (pre-Android 13 only) -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- For capturing images/videos -->
+    <!-- Capture images/videos -->
     <uses-permission android:name="android.permission.CAMERA" />
 
     <application

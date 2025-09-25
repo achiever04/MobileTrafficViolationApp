@@ -2,20 +2,22 @@ package com.atharva.trafficviolationapp.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Core brand colors
-val RedPrimary = Color(0xFFD32F2F)        // Main red for alerts/accents
-val RedDark = Color(0xFFB71C1C)           // Darker red
-val RedLight = Color(0xFFFFCDD2)          // Light background red
+// 🔴 Core brand colors
+val RedPrimary = Color(0xFFD32F2F)       // Main red for alerts/accents
+val RedDark = Color(0xFFB71C1C)          // Darker red
+val RedLight = Color(0xFFFFCDD2)         // Light background red
 
-val BlueSecondary = Color(0xFF1976D2)     // Secondary blue (trust, authority)
+// 🔵 Secondary
+val BlueSecondary = Color(0xFF1976D2)    // Authority / informational
 val BlueDark = Color(0xFF0D47A1)
 val BlueLight = Color(0xFFBBDEFB)
 
-val AmberTertiary = Color(0xFFFFA000)     // Highlight / warning
+// 🟠 Tertiary / warnings
+val AmberTertiary = Color(0xFFFFA000)
 val AmberDark = Color(0xFFFF6F00)
 val AmberLight = Color(0xFFFFE082)
 
-// Neutral greys
+// ⚪ Neutral greys
 val GrayBackground = Color(0xFFF5F5F5)
 val GraySurface = Color(0xFFFFFFFF)
 val GrayTextPrimary = Color(0xFF212121)

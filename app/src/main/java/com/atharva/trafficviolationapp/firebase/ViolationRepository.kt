@@ -1,46 +1,81 @@
 package com.atharva.trafficviolationapp.firebase
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import com.atharva.trafficviolationapp.models.Violation
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import com.google.firebase.Timestamp
 import kotlinx.coroutines.tasks.await
+import java.io.ByteArrayOutputStream
 
 class ViolationRepository(
     private val auth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
+
     private val violationsRef = FirebaseFirestore.getInstance().collection("violations")
 
-    // ✅ Convert any selected file (image/video) to Base64
-    fun uploadMediaAsBase64(context: Context, uri: Uri, mediaType: String): String? {
+    /**
+     * Upload any selected media (image/video) as Base64.
+     * For videos, also returns thumbnailBase64 and duration.
+     */
+    fun uploadMediaAsBase64(context: Context, uri: Uri, mediaType: String): Pair<String?, Map<String, Any?>> {
         return try {
             val inputStream = context.contentResolver.openInputStream(uri)
             val bytes = inputStream?.readBytes()
             inputStream?.close()
 
-            if (bytes != null) {
-                Base64.encodeToString(bytes, Base64.DEFAULT)
-            } else null
+            if (bytes == null) return Pair(null, emptyMap())
+
+            val base64Data = Base64.encodeToString(bytes, Base64.DEFAULT)
+
+            if (mediaType == "video") {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(context, uri)
+
+                // Duration in seconds
+                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toDoubleOrNull()?.div(1000)
+
+                // Thumbnail at ~1s mark
+                val bitmap: Bitmap? = retriever.getFrameAtTime(1_000_000)
+                val thumbnailBase64 = bitmap?.let { bmp ->
+                    val outputStream = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 60, outputStream)
+                    Base64.encodeToString(outputStream.toByteArray(), Base64.DEFAULT)
+                }
+
+                retriever.release()
+
+                return Pair(base64Data, mapOf(
+                    "videoThumbnailBase64" to thumbnailBase64,
+                    "videoDuration" to duration
+                ))
+            }
+
+            Pair(base64Data, emptyMap())
+
         } catch (e: Exception) {
             e.printStackTrace()
-            null
+            Pair(null, emptyMap())
         }
     }
 
-    // ✅ Save violation to Firestore
+    /**
+     * Save a violation to Firestore.
+     * Automatically sets reporterUid and timestamps.
+     */
     suspend fun reportViolation(violation: Violation): Boolean {
         return try {
-            val reporterId = violation.reporterUid.ifBlank {
-                auth.currentUser?.uid ?: "anonymous"
-            }
-
+            val reporterId = violation.reporterUid.ifBlank { auth.currentUser?.uid ?: "anonymous" }
             val v = violation.copy(
                 reporterUid = reporterId,
-                createdAt = violation.createdAt, // Violation model already ensures default
+                createdAt = violation.createdAt,
+                updatedAt = Timestamp.now()
             )
 
             val docRef = violationsRef.add(v).await()
@@ -52,7 +87,7 @@ class ViolationRepository(
         }
     }
 
-    // ✅ Get all violations (ordered by newest first)
+    /** Get all violations (newest first) */
     suspend fun getAllViolations(): List<Violation> {
         return try {
             val snapshot = violationsRef
@@ -65,7 +100,7 @@ class ViolationRepository(
         }
     }
 
-    // ✅ Get violations of current user only
+    /** Get current user's violations only */
     suspend fun getUserViolations(): List<Violation> {
         return try {
             val uid = auth.currentUser?.uid ?: return emptyList()
@@ -80,7 +115,7 @@ class ViolationRepository(
         }
     }
 
-    // ✅ Update status (verified/rejected)
+    /** Update status (verified/rejected) */
     suspend fun updateStatus(id: String, newStatus: String): Boolean {
         return try {
             violationsRef.document(id).update(
@@ -97,13 +132,10 @@ class ViolationRepository(
         }
     }
 
-    // ✅ Update any violation fields dynamically
-    @Suppress("unused")
+    /** Update any fields dynamically */
     suspend fun updateViolation(id: String, updates: Map<String, Any?>): Boolean {
         return try {
-            val updatesWithTimestamp = updates.toMutableMap().apply {
-                this["updatedAt"] = Timestamp.now()
-            }
+            val updatesWithTimestamp = updates.toMutableMap().apply { this["updatedAt"] = Timestamp.now() }
             violationsRef.document(id).update(updatesWithTimestamp).await()
             true
         } catch (e: Exception) {
@@ -112,8 +144,7 @@ class ViolationRepository(
         }
     }
 
-    // ✅ Delete a violation (in case admin needs cleanup)
-    @Suppress("unused")
+    /** Delete a violation (admin use) */
     suspend fun deleteViolation(id: String): Boolean {
         return try {
             violationsRef.document(id).delete().await()

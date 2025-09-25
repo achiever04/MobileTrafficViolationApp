@@ -7,5 +7,6 @@ data class User(
     val name: String = "",                        // User’s full name
     val email: String = "",                       // Email for login
     val role: String = "user",                    // "user" (default) | "admin"
-    val createdAt: Timestamp = Timestamp.now()    // Account creation time
+    val createdAt: Timestamp = Timestamp.now(),   // Account creation time
+    val updatedAt: Timestamp = Timestamp.now()    // Last profile update
 )

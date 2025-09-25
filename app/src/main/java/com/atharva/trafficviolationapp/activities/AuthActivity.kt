@@ -15,27 +15,31 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.atharva.trafficviolationapp.ui.theme.MobileTrafficViolationAppTheme
 import com.atharva.trafficviolationapp.utils.FirebaseHelper
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
 
 class AuthActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // If already logged in, skip to main
-        FirebaseHelper.getCurrentUser()?.let {
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
+        // ✅ If already logged in, redirect accordingly
+        FirebaseHelper.getCurrentUser()?.let { user ->
+            FirebaseHelper.getUserRole(user.uid) { role ->
+                if (role == "admin") startActivity(Intent(this, AdminActivity::class.java))
+                else startActivity(Intent(this, MainActivity::class.java))
+                finish()
+            }
             return
         }
 
         setContent {
             MobileTrafficViolationAppTheme {
-                AuthScreen(
-                    onAuthed = {
-                        startActivity(Intent(this, MainActivity::class.java))
-                        finish()
-                    }
-                )
+                AuthScreen { role ->
+                    if (role == "admin") startActivity(Intent(this, AdminActivity::class.java))
+                    else startActivity(Intent(this, MainActivity::class.java))
+                    finish()
+                }
             }
         }
     }
@@ -43,7 +47,7 @@ class AuthActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuthScreen(onAuthed: () -> Unit) {
+private fun AuthScreen(onAuthed: (String) -> Unit) {
     var isLogin by remember { mutableStateOf(true) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -85,10 +89,9 @@ private fun AuthScreen(onAuthed: () -> Unit) {
                 onValueChange = { email = it },
                 label = { Text("Email") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), // ✅
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 modifier = Modifier.fillMaxWidth()
             )
-
 
             Spacer(Modifier.height(12.dp))
 
@@ -108,28 +111,65 @@ private fun AuthScreen(onAuthed: () -> Unit) {
                 onClick = {
                     scope.launch {
                         loading = true
-                        val ok = try {
-                            if (isLogin) {
+                        try {
+                            val ok = if (isLogin) {
+                                // ✅ Login
                                 FirebaseHelper.loginUser(email.trim(), password.trim())
+                                    .also { success ->
+                                        if (success) {
+                                            val uid = FirebaseAuth.getInstance().currentUser?.uid
+                                            uid?.let {
+                                                val db = FirebaseFirestore.getInstance()
+                                                db.collection("users").document(uid).get()
+                                                    .addOnSuccessListener { doc ->
+                                                        if (!doc.exists()) {
+                                                            db.collection("users").document(uid).set(
+                                                                mapOf(
+                                                                    "name" to (FirebaseAuth.getInstance().currentUser?.displayName ?: ""),
+                                                                    "email" to email.trim(),
+                                                                    "role" to "user"
+                                                                )
+                                                            )
+                                                        }
+                                                    }
+                                            }
+                                        }
+                                    }
                             } else {
+                                // ✅ Register
                                 FirebaseHelper.registerUser(
                                     email.trim(),
                                     password.trim(),
                                     name.trim(),
-                                    role = "regular user" // ✅ default
+                                    role = "user"
                                 )
+                            }
+
+                            if (ok) {
+                                FirebaseHelper.getCurrentUser()?.let { user ->
+                                    FirebaseHelper.getUserRole(user.uid) { role ->
+                                        onAuthed("role")
+                                    }
+                                }
+                            } else {
+                                snackbar.showSnackbar("Authentication failed")
                             }
                         } catch (e: Exception) {
                             snackbar.showSnackbar(e.message ?: "Authentication failed")
-                            false
+                        } finally {
+                            loading = false
                         }
-                        loading = false
-                        if (ok) onAuthed()
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (loading) "Please wait…" else if (isLogin) "Login" else "Register")
+                Text(
+                    when {
+                        loading -> "Please wait…"
+                        isLogin -> "Login"
+                        else -> "Register"
+                    }
+                )
             }
 
             TextButton(onClick = { isLogin = !isLogin }) {

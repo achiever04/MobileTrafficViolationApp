@@ -1,40 +1,17 @@
 package com.atharva.trafficviolationapp.activities
 
+import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,19 +20,49 @@ import com.atharva.trafficviolationapp.adapters.AdminViolationItem
 import com.atharva.trafficviolationapp.firebase.ViolationRepository
 import com.atharva.trafficviolationapp.models.Violation
 import com.atharva.trafficviolationapp.ui.theme.MobileTrafficViolationAppTheme
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 class AdminActivity : ComponentActivity() {
+
+    private val auth = FirebaseAuth.getInstance()
+    private val firestore = FirebaseFirestore.getInstance()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MobileTrafficViolationAppTheme {
-                AdminScreen()
-            }
+
+        val currentUser = auth.currentUser
+
+        if (currentUser == null) {
+            Toast.makeText(this, "Please login first", Toast.LENGTH_SHORT).show()
+            finish()
+            return
         }
+
+        // Check if user is admin
+        firestore.collection("users").document(currentUser.uid).get()
+            .addOnSuccessListener { snapshot ->
+                val role = snapshot.getString("role")
+                if (role != "admin") {
+                    Toast.makeText(this, "Access Denied", Toast.LENGTH_SHORT).show()
+                    startActivity(Intent(this, MainActivity::class.java))
+                    finish()
+                } else {
+                    setContent {
+                        MobileTrafficViolationAppTheme {
+                            AdminScreen()
+                        }
+                    }
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Failed to check permissions", Toast.LENGTH_SHORT).show()
+                finish()
+            }
     }
 }
 
@@ -69,7 +76,6 @@ fun AdminScreen() {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // 🔄 Load data (filtered if needed)
     fun loadViolations(filter: String) {
         scope.launch(Dispatchers.IO) {
             val list = repository.getAllViolations()
@@ -86,7 +92,6 @@ fun AdminScreen() {
         }
     }
 
-    // Load whenever filter changes
     LaunchedEffect(selectedFilter) {
         isLoading = true
         loadViolations(selectedFilter)
@@ -109,7 +114,7 @@ fun AdminScreen() {
                 .fillMaxSize()
                 .padding(8.dp)
         ) {
-            // ✅ Filter Buttons (LazyRow so "Rejected" never clips)
+            // Filter Buttons
             val filters = listOf(
                 "all" to "All",
                 "pending" to "Pending",
@@ -211,7 +216,7 @@ fun FilterButton(
     Button(
         onClick = { onClick(filter) },
         modifier = Modifier
-            .defaultMinSize(minWidth = 92.dp) // ✅ ensure "Rejected" fits
+            .defaultMinSize(minWidth = 92.dp)
             .height(40.dp),
         shape = RoundedCornerShape(20.dp),
         colors = ButtonDefaults.buttonColors(

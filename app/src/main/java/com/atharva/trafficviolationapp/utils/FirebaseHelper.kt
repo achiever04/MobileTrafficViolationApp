@@ -18,22 +18,23 @@ object FirebaseHelper {
     // 🔑 ---------------- AUTH ----------------
     fun getCurrentUser() = auth.currentUser
 
-    suspend fun registerUser(email: String, password: String, name: String, role: String): Boolean {
+    suspend fun registerUser(
+        email: String,
+        password: String,
+        name: String,
+        role: String = "user"
+    ): Boolean {
         return try {
-            // 1. Create user with Firebase Auth
             val result = auth.createUserWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid ?: return false
 
-            // 2. Build User object
             val user = User(
                 uid = uid,
                 name = name,
                 email = email,
-                role = "user" // default role
-                // createdAt will auto-fill with Timestamp.now()
+                role = role
             )
 
-            // 3. Save to Firestore
             saveUser(user)
         } catch (e: Exception) {
             e.printStackTrace()
@@ -55,18 +56,19 @@ object FirebaseHelper {
         auth.signOut()
     }
 
-    suspend fun getUserProfile(uid: String): User? {
-        return try {
-            val snapshot = firestore.collection("users")
-                .document(uid)
-                .get()
-                .await()
-            snapshot.toObject(User::class.java)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
-        }
+    // Returns full User object (contains role)
+    fun getUserRole(uid: String, callback: (String?) -> Unit) {
+        firestore.collection("users").document(uid)
+            .get()
+            .addOnSuccessListener { snapshot ->
+                val role = snapshot.toObject(User::class.java)?.role
+                callback(role)
+            }
+            .addOnFailureListener {
+                callback(null)
+            }
     }
+
 
     // 👤 ---------------- USER ----------------
     suspend fun saveUser(user: User): Boolean {
@@ -85,10 +87,14 @@ object FirebaseHelper {
     // 🚦 ---------------- VIOLATION ----------------
     suspend fun saveViolation(violation: Violation): Boolean {
         return try {
-            firestore.collection("violations")
-                .document(violation.id)
-                .set(violation)
-                .await()
+            val docRef = if (violation.id.isBlank()) {
+                firestore.collection("violations").document()
+            } else {
+                firestore.collection("violations").document(violation.id)
+            }
+
+            val violationWithId = violation.copy(id = docRef.id)
+            docRef.set(violationWithId).await()
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -106,13 +112,22 @@ object FirebaseHelper {
         return try {
             val uid = auth.currentUser?.uid ?: return false
 
-            // 1. Convert media to Base64
-            val base64Data = context.contentResolver.openInputStream(fileUri)?.use { inputStream ->
-                val bytes = inputStream.readBytes()
-                Base64.encodeToString(bytes, Base64.DEFAULT)
-            } ?: return false
+            // 1️⃣ Generate Base64 data
+            val base64Data: String? = when (mediaType) {
+                "image" -> context.contentResolver.openInputStream(fileUri)?.use { inputStream ->
+                    val bytes = inputStream.readBytes()
+                    Base64.encodeToString(bytes, Base64.DEFAULT)
+                }
+                "video" -> {
+                    // Extract video thumbnail Base64
+                    VideoUtils.extractThumbnailBase64(context, fileUri)
+                }
+                else -> null
+            }
 
-            // 2. Create Violation object (Base64 stored directly)
+            if (base64Data.isNullOrBlank()) return false
+
+            // 2️⃣ Create Violation object
             val violationId = firestore.collection("violations").document().id
             val violation = Violation(
                 id = violationId,
@@ -121,10 +136,11 @@ object FirebaseHelper {
                 mediaType = mediaType,
                 plate = plate,
                 status = "pending",
-                createdAt = Timestamp.now()
+                createdAt = Timestamp.now(),
+                updatedAt = Timestamp.now()
             )
 
-            // 3. Save to Firestore
+            // 3️⃣ Save to Firestore
             saveViolation(violation)
         } catch (e: Exception) {
             e.printStackTrace()
