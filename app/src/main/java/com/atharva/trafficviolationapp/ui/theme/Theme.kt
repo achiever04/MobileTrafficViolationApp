@@ -11,7 +11,7 @@ private val DarkColorScheme = darkColorScheme(
     primary = RedPrimary,
     secondary = BlueSecondary,
     tertiary = AmberTertiary,
-    background = Color.Black,
+    background = Color(0xFF121212),
     surface = Color(0xFF121212),
     onPrimary = Color.White,
     onSecondary = Color.White,
@@ -51,6 +51,7 @@ fun MobileTrafficViolationAppTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
+        shapes = Shapes,
         content = content
     )
 }

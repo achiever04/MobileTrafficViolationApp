@@ -15,7 +15,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,13 +38,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.Color
 
 @OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Redirect unauthenticated users
+        // ✅ Redirect unauthenticated users
         if (FirebaseHelper.getCurrentUser() == null) {
             startActivity(Intent(this, AuthActivity::class.java))
             finish()
@@ -62,9 +65,9 @@ fun MainScreen() {
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Report, 1 = Violations
     val context = LocalContext.current
 
-    // Check if user is admin
     var isAdmin by remember { mutableStateOf(false) }
 
+    // ✅ Check if user is admin
     LaunchedEffect(Unit) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@LaunchedEffect
         FirebaseFirestore.getInstance().collection("users").document(uid).get()
@@ -143,6 +146,25 @@ fun ReportViolationScreen(modifier: Modifier = Modifier) {
         topBar = {
             TopAppBar(
                 title = { Text("Report Violation", color = MaterialTheme.colorScheme.onPrimary) },
+                actions = {
+                    // ✅ Refresh button
+                    IconButton(onClick = {
+                        selectedUri = null
+                        mediaType = "none"
+                        status = "Refreshed"
+                        scope.launch { snackbarHostState.showSnackbar("Screen refreshed 🔄") }
+                    }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                    // ✅ Logout button
+                    IconButton(onClick = {
+                        FirebaseHelper.logoutUser()
+                        context.startActivity(Intent(context, AuthActivity::class.java))
+                        if (context is ComponentActivity) context.finish()
+                    }) {
+                        Icon(Icons.Default.Logout, contentDescription = "Logout")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
@@ -266,8 +288,9 @@ fun ViolationsListScreen(modifier: Modifier = Modifier) {
     var violations by remember { mutableStateOf<List<Violation>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
-    LaunchedEffect(Unit) {
+    fun loadViolations() {
         scope.launch(Dispatchers.IO) {
             val list = FirebaseHelper.getCurrentUser()?.uid?.let {
                 ViolationRepository().getUserViolations()
@@ -280,10 +303,26 @@ fun ViolationsListScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    LaunchedEffect(Unit) { loadViolations() }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("My Violations", color = MaterialTheme.colorScheme.onPrimary) },
+                actions = {
+                    // ✅ Refresh button
+                    IconButton(onClick = { loadViolations() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
+                    // ✅ Logout button
+                    IconButton(onClick = {
+                        FirebaseHelper.logoutUser()
+                        context.startActivity(Intent(context, AuthActivity::class.java))
+                        if (context is ComponentActivity) context.finish()
+                    }) {
+                        Icon(Icons.Default.Logout, contentDescription = "Logout")
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )

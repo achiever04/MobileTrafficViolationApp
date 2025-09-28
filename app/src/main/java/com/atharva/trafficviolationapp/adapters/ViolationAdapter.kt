@@ -21,6 +21,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.atharva.trafficviolationapp.R
 import com.atharva.trafficviolationapp.models.Violation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.size
 
 @Composable
 fun ViolationItem(violation: Violation) {

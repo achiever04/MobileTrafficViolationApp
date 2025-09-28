@@ -6,12 +6,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.atharva.trafficviolationapp.ui.theme.MobileTrafficViolationAppTheme
 import com.atharva.trafficviolationapp.utils.FirebaseHelper
@@ -52,6 +56,7 @@ private fun AuthScreen(onAuthed: (String) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -100,7 +105,13 @@ private fun AuthScreen(onAuthed: (String) -> Unit) {
                 onValueChange = { password = it },
                 label = { Text("Password") },
                 singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
+                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    val icon = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility
+                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        Icon(icon, contentDescription = if (passwordVisible) "Hide password" else "Show password")
+                    }
+                },
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -125,7 +136,7 @@ private fun AuthScreen(onAuthed: (String) -> Unit) {
                                                         if (!doc.exists()) {
                                                             db.collection("users").document(uid).set(
                                                                 mapOf(
-                                                                    "name" to (FirebaseAuth.getInstance().currentUser?.displayName ?: ""),
+                                                                    "name" to (FirebaseAuth.getInstance().currentUser?.displayName ?: name),
                                                                     "email" to email.trim(),
                                                                     "role" to "user"
                                                                 )
@@ -148,14 +159,19 @@ private fun AuthScreen(onAuthed: (String) -> Unit) {
                             if (ok) {
                                 FirebaseHelper.getCurrentUser()?.let { user ->
                                     FirebaseHelper.getUserRole(user.uid) { role ->
-                                        onAuthed("role")
+                                        val safeRole = role ?: "user" // fallback if role is null
+                                        scope.launch {
+                                            snackbar.showSnackbar("✅ Welcome, $safeRole!")
+                                            onAuthed(safeRole)
+                                        }
                                     }
                                 }
-                            } else {
-                                snackbar.showSnackbar("Authentication failed")
+
+                        } else {
+                                snackbar.showSnackbar("❌ Authentication failed")
                             }
                         } catch (e: Exception) {
-                            snackbar.showSnackbar(e.message ?: "Authentication failed")
+                            snackbar.showSnackbar(e.message ?: "❌ Authentication failed")
                         } finally {
                             loading = false
                         }
@@ -171,6 +187,8 @@ private fun AuthScreen(onAuthed: (String) -> Unit) {
                     }
                 )
             }
+
+            Spacer(Modifier.height(8.dp))
 
             TextButton(onClick = { isLogin = !isLogin }) {
                 Text(if (isLogin) "Create an account" else "Have an account? Login")

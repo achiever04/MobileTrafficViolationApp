@@ -1,6 +1,7 @@
 package com.atharva.trafficviolationapp
 
 import android.app.Application
+import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -18,10 +19,16 @@ class MainApplication : Application() {
 
         lateinit var storage: FirebaseStorage
             private set
+
+        lateinit var appContext: Context
+            private set
     }
 
     override fun onCreate() {
         super.onCreate()
+
+        // Save global context
+        appContext = applicationContext
 
         // Initialize Firebase once for the app
         FirebaseApp.initializeApp(this)

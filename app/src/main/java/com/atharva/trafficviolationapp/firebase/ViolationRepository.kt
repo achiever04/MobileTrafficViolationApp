@@ -25,40 +25,41 @@ class ViolationRepository(
      */
     fun uploadMediaAsBase64(context: Context, uri: Uri, mediaType: String): Pair<String?, Map<String, Any?>> {
         return try {
-            val inputStream = context.contentResolver.openInputStream(uri)
-            val bytes = inputStream?.readBytes()
-            inputStream?.close()
-
-            if (bytes == null) return Pair(null, emptyMap())
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                ?: return Pair(null, emptyMap())
 
             val base64Data = Base64.encodeToString(bytes, Base64.DEFAULT)
 
-            if (mediaType == "video") {
+            if (mediaType.equals("video", ignoreCase = true)) {
                 val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, uri)
+                return try {
+                    retriever.setDataSource(context, uri)
 
-                // Duration in seconds
-                val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    ?.toDoubleOrNull()?.div(1000)
+                    // Duration in seconds
+                    val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toDoubleOrNull()?.div(1000)
 
-                // Thumbnail at ~1s mark
-                val bitmap: Bitmap? = retriever.getFrameAtTime(1_000_000)
-                val thumbnailBase64 = bitmap?.let { bmp ->
-                    val outputStream = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 60, outputStream)
-                    Base64.encodeToString(outputStream.toByteArray(), Base64.DEFAULT)
+                    // Thumbnail at ~1s mark
+                    val bitmap: Bitmap? = retriever.getFrameAtTime(1_000_000)
+                    val thumbnailBase64 = bitmap?.let { bmp ->
+                        val outputStream = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 60, outputStream)
+                        Base64.encodeToString(outputStream.toByteArray(), Base64.DEFAULT)
+                    }
+
+                    Pair(
+                        base64Data,
+                        mapOf(
+                            "videoThumbnailBase64" to thumbnailBase64,
+                            "videoDuration" to duration
+                        )
+                    )
+                } finally {
+                    retriever.release()
                 }
-
-                retriever.release()
-
-                return Pair(base64Data, mapOf(
-                    "videoThumbnailBase64" to thumbnailBase64,
-                    "videoDuration" to duration
-                ))
             }
 
             Pair(base64Data, emptyMap())
-
         } catch (e: Exception) {
             e.printStackTrace()
             Pair(null, emptyMap())
@@ -118,13 +119,12 @@ class ViolationRepository(
     /** Update status (verified/rejected) */
     suspend fun updateStatus(id: String, newStatus: String): Boolean {
         return try {
-            violationsRef.document(id).update(
-                mapOf(
-                    "status" to newStatus,
-                    "updatedAt" to Timestamp.now(),
-                    "verifiedBy" to (auth.currentUser?.uid ?: "system")
-                )
-            ).await()
+            val updates = mapOf(
+                "status" to newStatus,
+                "updatedAt" to Timestamp.now(),
+                "verifiedBy" to (auth.currentUser?.uid ?: "system")
+            )
+            violationsRef.document(id).update(updates).await()
             true
         } catch (e: Exception) {
             e.printStackTrace()
@@ -135,7 +135,9 @@ class ViolationRepository(
     /** Update any fields dynamically */
     suspend fun updateViolation(id: String, updates: Map<String, Any?>): Boolean {
         return try {
-            val updatesWithTimestamp = updates.toMutableMap().apply { this["updatedAt"] = Timestamp.now() }
+            val updatesWithTimestamp = updates.toMutableMap().apply {
+                this["updatedAt"] = Timestamp.now()
+            }
             violationsRef.document(id).update(updatesWithTimestamp).await()
             true
         } catch (e: Exception) {

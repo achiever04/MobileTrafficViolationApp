@@ -3,6 +3,7 @@ package com.atharva.trafficviolationapp.utils
 import android.content.Context
 import android.net.Uri
 import android.util.Base64
+import android.util.Log
 import com.atharva.trafficviolationapp.models.User
 import com.atharva.trafficviolationapp.models.Violation
 import com.google.firebase.Timestamp
@@ -11,6 +12,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
 object FirebaseHelper {
+
+    private const val TAG = "FirebaseHelper"
 
     private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
     private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
@@ -37,7 +40,7 @@ object FirebaseHelper {
 
             saveUser(user)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "❌ registerUser failed: ${e.message}", e)
             false
         }
     }
@@ -47,7 +50,7 @@ object FirebaseHelper {
             auth.signInWithEmailAndPassword(email, password).await()
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "❌ loginUser failed: ${e.message}", e)
             false
         }
     }
@@ -56,7 +59,7 @@ object FirebaseHelper {
         auth.signOut()
     }
 
-    // Returns full User object (contains role)
+    // Returns role only (via callback)
     fun getUserRole(uid: String, callback: (String?) -> Unit) {
         firestore.collection("users").document(uid)
             .get()
@@ -65,10 +68,10 @@ object FirebaseHelper {
                 callback(role)
             }
             .addOnFailureListener {
+                Log.e(TAG, "❌ getUserRole failed", it)
                 callback(null)
             }
     }
-
 
     // 👤 ---------------- USER ----------------
     suspend fun saveUser(user: User): Boolean {
@@ -79,8 +82,28 @@ object FirebaseHelper {
                 .await()
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "❌ saveUser failed: ${e.message}", e)
             false
+        }
+    }
+
+    suspend fun getUserById(uid: String): User? {
+        return try {
+            val snapshot = firestore.collection("users").document(uid).get().await()
+            snapshot.toObject(User::class.java)
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ getUserById failed: ${e.message}", e)
+            null
+        }
+    }
+
+    suspend fun getAllUsers(): List<User> {
+        return try {
+            val snapshot = firestore.collection("users").get().await()
+            snapshot.toObjects(User::class.java)
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ getAllUsers failed: ${e.message}", e)
+            emptyList()
         }
     }
 
@@ -97,7 +120,7 @@ object FirebaseHelper {
             docRef.set(violationWithId).await()
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "❌ saveViolation failed: ${e.message}", e)
             false
         }
     }
@@ -143,7 +166,7 @@ object FirebaseHelper {
             // 3️⃣ Save to Firestore
             saveViolation(violation)
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "❌ uploadAndSaveViolation failed: ${e.message}", e)
             false
         }
     }

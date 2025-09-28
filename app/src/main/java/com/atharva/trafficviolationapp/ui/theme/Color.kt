@@ -22,3 +22,9 @@ val GrayBackground = Color(0xFFF5F5F5)
 val GraySurface = Color(0xFFFFFFFF)
 val GrayTextPrimary = Color(0xFF212121)
 val GrayTextSecondary = Color(0xFF757575)
+
+// 🌙 Additional dark mode shades
+val DarkSurface = Color(0xFF121212)
+val DarkBackground = Color(0xFF000000)
+val DarkTextPrimary = Color(0xFFE0E0E0)
+val DarkTextSecondary = Color(0xFF9E9E9E)
