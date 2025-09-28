@@ -40,18 +40,24 @@ This project was developed as part of my **B.E. Final Year Mini-Project** under 
 ```bash
 MobileTrafficViolationApp/
 ├── app/
-│   ├── src/main/java/com/atharva/trafficviolationapp/
-│   │   ├── activities/       # App screens (MainActivity, AdminActivity)
-│   │   ├── adapters/         # RecyclerView adapters
-│   │   ├── models/           # Data models (Violation.kt, User.kt)
-│   │   ├── utils/            # Helpers (FirebaseHelper, OCRProcessor, LocationUtils)
-│   │   ├── firebase/         # Firebase managers (Auth, Firestore, Storage)
-│   │   └── MainApplication.kt
-│   ├── res/                  # UI resources (layouts, drawables, strings, themes)
-│   ├── AndroidManifest.xml
-├── google-services.json       # Firebase config
-├── build.gradle
-├── README.md                  # Project documentation
-├── docs/                      # Reports, diagrams, blueprints
-├── screenshots/               # App screenshots for report
-└── .gitignore
+│   ├── src/
+│   │   ├── main/
+│   │   │   ├── java/com/atharva/trafficviolationapp/
+│   │   │   │   ├── activities/       → Contains MainActivity.kt, AdminActivity.kt, AuthActivity.kt
+│   │   │   │   ├── adapters/         → Contains AdminViolationAdapter.kt, ViolationAdapter.kt
+│   │   │   │   ├── ui.theme/         → Contains Color.kt, Theme.kt, Type.kt
+│   │   │   │   ├── models/           → Contains Violation.kt, User.kt
+│   │   │   │   ├── utils/            → Contains FirebaseHelper.kt, OCRProcessor.kt, VideoUtils.kt
+│   │   │   │   ├── firebase/         → Contains ViolationRepository.kt
+│   │   │   │   └── MainApplication.kt
+│   │   │   ├── res/
+│   │   │   │   └── drawable/         → Contains ic_launcher_background, ic_launcher_foreground, ic_video
+│   │   │   ├── AndroidManifest.xml
+│   ├── build.gradle(app)
+├── google-services.json              → (from Firebase Console)
+├── build.gradle(root)
+├── README.md                         → (Project overview)
+├── .gitignore
+├── LICENSE                           → (Optional)
+├── screenshots/                      → (Add UI screenshots for final report)
+├── docs/                             → (Blueprint PDF, Final report, Source code explanation)
