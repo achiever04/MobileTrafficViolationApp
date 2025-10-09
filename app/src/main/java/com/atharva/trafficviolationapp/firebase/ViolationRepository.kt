@@ -6,6 +6,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
 import com.atharva.trafficviolationapp.models.Violation
+import com.atharva.trafficviolationapp.utils.ImageCompressor
+import com.atharva.trafficviolationapp.utils.VideoUtils
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -20,17 +22,23 @@ class ViolationRepository(
     private val violationsRef = FirebaseFirestore.getInstance().collection("violations")
 
     /**
-     * Upload any selected media (image/video) as Base64.
-     * For videos, also returns thumbnailBase64 and duration.
+     * ✅ IMPROVED: Upload media with compression and proper video handling.
+     * For videos, returns thumbnail and metadata.
      */
     fun uploadMediaAsBase64(context: Context, uri: Uri, mediaType: String): Pair<String?, Map<String, Any?>> {
         return try {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: return Pair(null, emptyMap())
+            if (mediaType.equals("image", ignoreCase = true)) {
+                // ✅ NEW: Use ImageCompressor for images
+                val base64Data = ImageCompressor.compressAndEncodeImage(context, uri, maxSizeKB = 800)
 
-            val base64Data = Base64.encodeToString(bytes, Base64.DEFAULT)
+                if (base64Data != null) {
+                    Pair(base64Data, emptyMap())
+                } else {
+                    Pair(null, emptyMap())
+                }
 
-            if (mediaType.equals("video", ignoreCase = true)) {
+            } else if (mediaType.equals("video", ignoreCase = true)) {
+                // ✅ Video handling with thumbnail extraction
                 val retriever = MediaMetadataRetriever()
                 return try {
                     retriever.setDataSource(context, uri)
@@ -39,16 +47,19 @@ class ViolationRepository(
                     val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                         ?.toDoubleOrNull()?.div(1000)
 
-                    // Thumbnail at ~1s mark
+                    // Thumbnail at ~1s mark with compression
                     val bitmap: Bitmap? = retriever.getFrameAtTime(1_000_000)
                     val thumbnailBase64 = bitmap?.let { bmp ->
                         val outputStream = ByteArrayOutputStream()
+                        // ✅ Compress thumbnail to 60% quality
                         bmp.compress(Bitmap.CompressFormat.JPEG, 60, outputStream)
                         Base64.encodeToString(outputStream.toByteArray(), Base64.DEFAULT)
                     }
 
+                    // Note: We're only storing thumbnail, not full video
+                    // Full video would exceed Firestore limits
                     Pair(
-                        base64Data,
+                        thumbnailBase64,
                         mapOf(
                             "videoThumbnailBase64" to thumbnailBase64,
                             "videoDuration" to duration
@@ -57,9 +68,9 @@ class ViolationRepository(
                 } finally {
                     retriever.release()
                 }
+            } else {
+                Pair(null, emptyMap())
             }
-
-            Pair(base64Data, emptyMap())
         } catch (e: Exception) {
             e.printStackTrace()
             Pair(null, emptyMap())
@@ -88,11 +99,14 @@ class ViolationRepository(
         }
     }
 
-    /** Get all violations (newest first) */
-    suspend fun getAllViolations(): List<Violation> {
+    /**
+     * ✅ IMPROVED: Get all violations with optional pagination support.
+     */
+    suspend fun getAllViolations(limit: Int = 50): List<Violation> {
         return try {
             val snapshot = violationsRef
                 .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limit.toLong())
                 .get().await()
             snapshot.toObjects(Violation::class.java)
         } catch (e: Exception) {
@@ -101,12 +115,48 @@ class ViolationRepository(
         }
     }
 
-    /** Get current user's violations only */
-    suspend fun getUserViolations(): List<Violation> {
+    /**
+     * ✅ IMPROVED: Get current user's violations with pagination support.
+     */
+    suspend fun getUserViolations(limit: Int = 50): List<Violation> {
         return try {
             val uid = auth.currentUser?.uid ?: return emptyList()
             val snapshot = violationsRef
                 .whereEqualTo("reporterUid", uid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limit.toLong())
+                .get().await()
+            snapshot.toObjects(Violation::class.java)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    /**
+     * 🆕 Get violations by status with pagination.
+     */
+    suspend fun getViolationsByStatus(status: String, limit: Int = 50): List<Violation> {
+        return try {
+            val snapshot = violationsRef
+                .whereEqualTo("status", status)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limit.toLong())
+                .get().await()
+            snapshot.toObjects(Violation::class.java)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    /**
+     * 🆕 Search violations by plate number.
+     */
+    suspend fun searchByPlate(plateNumber: String): List<Violation> {
+        return try {
+            val snapshot = violationsRef
+                .whereEqualTo("plate", plateNumber.uppercase())
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .get().await()
             snapshot.toObjects(Violation::class.java)
@@ -155,5 +205,82 @@ class ViolationRepository(
             e.printStackTrace()
             false
         }
+    }
+
+    /**
+     * 🆕 Get violation statistics for admin dashboard.
+     */
+    suspend fun getViolationStats(): Map<String, Int> {
+        return try {
+            val allViolations = getAllViolations(limit = 1000)
+            mapOf(
+                "total" to allViolations.size,
+                "pending" to allViolations.count { it.status == "pending" },
+                "verified" to allViolations.count { it.status == "verified" },
+                "rejected" to allViolations.count { it.status == "rejected" }
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyMap()
+        }
+    }
+
+    /**
+     * 🆕 Get violations within a date range.
+     */
+    suspend fun getViolationsByDateRange(
+        startTimestamp: Timestamp,
+        endTimestamp: Timestamp
+    ): List<Violation> {
+        return try {
+            val snapshot = violationsRef
+                .whereGreaterThanOrEqualTo("createdAt", startTimestamp)
+                .whereLessThanOrEqualTo("createdAt", endTimestamp)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .get().await()
+            snapshot.toObjects(Violation::class.java)
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    /**
+     * 🆕 Get violations near a location (simple implementation).
+     */
+    suspend fun getViolationsNearLocation(
+        latitude: Double,
+        longitude: Double,
+        radiusKm: Double = 5.0
+    ): List<Violation> {
+        return try {
+            val allViolations = getAllViolations(limit = 1000)
+
+            allViolations.filter { violation ->
+                if (violation.latitude != null && violation.longitude != null) {
+                    val distance = calculateDistance(
+                        latitude, longitude,
+                        violation.latitude, violation.longitude
+                    )
+                    distance <= radiusKm * 1000
+                } else {
+                    false
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
+        }
+    }
+
+    private fun calculateDistance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val earthRadius = 6371000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2)
+        val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
+        return earthRadius * c
     }
 }

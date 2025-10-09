@@ -18,7 +18,7 @@ object FirebaseHelper {
     private val auth: FirebaseAuth by lazy { FirebaseAuth.getInstance() }
     private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
 
-    // 🔑 ---------------- AUTH ----------------
+    // 🔒 ---------------- AUTH ----------------
     fun getCurrentUser() = auth.currentUser
 
     suspend fun registerUser(
@@ -125,49 +125,139 @@ object FirebaseHelper {
         }
     }
 
-    // 🚀 ---------------- COMPLETE VIOLATION UPLOAD ----------------
+    // 🚀 ---------------- COMPLETE VIOLATION UPLOAD (IMPROVED) ----------------
+    /**
+     * ✅ IMPROVED: Now uses ImageCompressor, handles video properly with thumbnail,
+     * and supports location + description
+     */
     suspend fun uploadAndSaveViolation(
         context: Context,
         fileUri: Uri,
         mediaType: String,
-        plate: String = ""
+        plate: String = "",
+        description: String = "",
+        latitude: Double? = null,
+        longitude: Double? = null
     ): Boolean {
         return try {
             val uid = auth.currentUser?.uid ?: return false
 
-            // 1️⃣ Generate Base64 data
-            val base64Data: String? = when (mediaType) {
-                "image" -> context.contentResolver.openInputStream(fileUri)?.use { inputStream ->
-                    val bytes = inputStream.readBytes()
-                    Base64.encodeToString(bytes, Base64.DEFAULT)
+            // 1️⃣ Generate Base64 data with compression
+            val base64Data: String?
+            var videoThumbnailBase64: String? = null
+            var videoDuration: Double? = null
+
+            when (mediaType) {
+                "image" -> {
+                    // ✅ NEW: Use ImageCompressor for images
+                    base64Data = ImageCompressor.compressAndEncodeImage(context, fileUri, maxSizeKB = 800)
+
+                    if (base64Data == null) {
+                        Log.e(TAG, "❌ Image compression failed")
+                        return false
+                    }
+
+                    Log.d(TAG, "✅ Image compressed to ${base64Data.length / 1024}KB")
                 }
                 "video" -> {
-                    // Extract video thumbnail Base64
-                    VideoUtils.extractThumbnailBase64(context, fileUri)
+                    // ✅ IMPROVED: Extract thumbnail properly for videos
+                    videoThumbnailBase64 = VideoUtils.extractThumbnailBase64(context, fileUri)
+                    videoDuration = VideoUtils.getVideoDuration(context, fileUri)
+
+                    if (videoThumbnailBase64.isNullOrBlank()) {
+                        Log.e(TAG, "❌ Video thumbnail extraction failed")
+                        return false
+                    }
+
+                    // Store thumbnail as main mediaBase64 for display
+                    base64Data = videoThumbnailBase64
+
+                    Log.d(TAG, "✅ Video thumbnail extracted (${videoThumbnailBase64.length / 1024}KB, ${videoDuration}s)")
                 }
-                else -> null
+                else -> {
+                    Log.e(TAG, "❌ Unknown media type: $mediaType")
+                    return false
+                }
             }
 
             if (base64Data.isNullOrBlank()) return false
 
-            // 2️⃣ Create Violation object
+            // 2️⃣ Create Violation object with ALL fields
             val violationId = firestore.collection("violations").document().id
             val violation = Violation(
                 id = violationId,
                 reporterUid = uid,
                 mediaBase64 = base64Data,
                 mediaType = mediaType,
+                videoThumbnailBase64 = videoThumbnailBase64, // ✅ NEW: Properly saved
+                videoDuration = videoDuration, // ✅ NEW: Properly saved
                 plate = plate,
+                description = description, // ✅ NEW: Description support
+                latitude = latitude, // ✅ NEW: Location support
+                longitude = longitude, // ✅ NEW: Location support
                 status = "pending",
                 createdAt = Timestamp.now(),
                 updatedAt = Timestamp.now()
             )
 
             // 3️⃣ Save to Firestore
-            saveViolation(violation)
+            val success = saveViolation(violation)
+
+            if (success) {
+                Log.d(TAG, "✅ Violation uploaded successfully: $violationId")
+            } else {
+                Log.e(TAG, "❌ Failed to save violation to Firestore")
+            }
+
+            success
+
         } catch (e: Exception) {
             Log.e(TAG, "❌ uploadAndSaveViolation failed: ${e.message}", e)
             false
+        }
+    }
+
+    // 🆕 ---------------- HELPER FUNCTIONS ----------------
+
+    /**
+     * Validate if file size is acceptable before processing.
+     */
+    fun isFileSizeAcceptable(context: Context, uri: Uri, maxSizeMB: Int = 10): Boolean {
+        return try {
+            val inputStream = context.contentResolver.openInputStream(uri)
+            val sizeBytes = inputStream?.available() ?: 0
+            inputStream?.close()
+
+            val sizeMB = sizeBytes / (1024 * 1024)
+            val acceptable = sizeMB <= maxSizeMB
+
+            if (!acceptable) {
+                Log.w(TAG, "⚠️ File too large: ${sizeMB}MB (max: ${maxSizeMB}MB)")
+            }
+
+            acceptable
+        } catch (e: Exception) {
+            Log.e(TAG, "❌ Failed to check file size: ${e.message}", e)
+            false
+        }
+    }
+
+    /**
+     * Get human-readable file size.
+     */
+    fun getFileSizeString(context: Context, uri: Uri): String {
+        return try {
+            val inputStream = context.contentResolver.openInputStream(uri)
+            val sizeBytes = inputStream?.available() ?: 0
+            inputStream?.close()
+
+            when {
+                sizeBytes < 1024 -> "$sizeBytes B"
+                sizeBytes < 1024 * 1024 -> "${sizeBytes / 1024} KB"
+                else -> "${sizeBytes / (1024 * 1024)} MB"
+            }
+        } catch (e: Exception) {
+            "Unknown"
         }
     }
 }

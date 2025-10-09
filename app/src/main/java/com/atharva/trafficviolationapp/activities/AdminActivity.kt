@@ -1,5 +1,6 @@
 package com.atharva.trafficviolationapp.activities
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -34,6 +36,7 @@ import com.atharva.trafficviolationapp.firebase.ViolationRepository
 import com.atharva.trafficviolationapp.models.Violation
 import com.atharva.trafficviolationapp.ui.theme.MobileTrafficViolationAppTheme
 import com.atharva.trafficviolationapp.utils.FirebaseHelper
+import com.atharva.trafficviolationapp.utils.LocationHelper
 import com.atharva.trafficviolationapp.utils.OCRProcessor
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -112,11 +115,11 @@ fun AdminScreen(onLogout: () -> Unit) {
             TopAppBar(
                 title = { Text("Admin Dashboard", color = MaterialTheme.colorScheme.onPrimary) },
                 actions = {
-                    // 🔹 Logout button
+                    // Logout button
                     IconButton(onClick = { onLogout() }) {
                         Icon(Icons.Default.Logout, contentDescription = "Logout")
                     }
-                    // 🔹 Refresh button → triggers reload in AdminViolationsListScreen
+                    // Refresh button triggers reload in AdminViolationsListScreen
                     IconButton(onClick = {
                         violationsRefreshTrigger.value++ // increment to trigger LaunchedEffect
                         Toast.makeText(context, "Refreshing data...", Toast.LENGTH_SHORT).show()
@@ -147,9 +150,9 @@ fun AdminScreen(onLogout: () -> Unit) {
         }
     ) { padding ->
         when (selectedTab) {
-            // ✅ use the admin-specific upload screen (unique name avoids overload ambiguity)
+            // use the admin-specific upload screen (unique name avoids overload ambiguity)
             0 -> AdminReportViolationScreen(modifier = Modifier.padding(padding))
-            // ✅ pass refresh trigger so Refresh button actually reloads the list
+            // pass refresh trigger so Refresh button actually reloads the list
             1 -> AdminViolationsListScreen(
                 modifier = Modifier.padding(padding),
                 refreshTrigger = violationsRefreshTrigger.value
@@ -167,9 +170,36 @@ fun AdminReportViolationScreen(modifier: Modifier = Modifier) {
     var status by remember { mutableStateOf("No media selected") }
     var isUploading by remember { mutableStateOf(false) }
 
+    // NEW: Description field
+    var description by remember { mutableStateOf("") }
+
+    // NEW: Location state
+    var latitude by remember { mutableStateOf<Double?>(null) }
+    var longitude by remember { mutableStateOf<Double?>(null) }
+    var locationStatus by remember { mutableStateOf("Location not captured") }
+    var isCapturingLocation by remember { mutableStateOf(false) }
+
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // NEW: Location permission launcher
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val fineLocationGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
+        val coarseLocationGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
+
+        if (fineLocationGranted || coarseLocationGranted) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Location permission granted")
+            }
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Location permission denied")
+            }
+        }
+    }
 
     val pickLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -201,7 +231,7 @@ fun AdminReportViolationScreen(modifier: Modifier = Modifier) {
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         modifier = modifier.fillMaxSize()
     ) { padding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .padding(padding)
                 .padding(16.dp)
@@ -209,101 +239,190 @@ fun AdminReportViolationScreen(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Button(
-                onClick = { pickLauncher.launch("*/*") },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    contentColor = MaterialTheme.colorScheme.onSecondary
-                )
-            ) {
-                Text("Pick Image/Video")
+            item {
+                Button(
+                    onClick = { pickLauncher.launch("*/*") },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    )
+                ) {
+                    Text("Pick Image/Video")
+                }
             }
 
-            when (mediaType) {
-                "image" -> selectedUri?.let { uri ->
-                    AsyncImage(
-                        model = uri,
-                        contentDescription = "Selected image preview",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp)
-                    )
-                }
-                "video" -> selectedUri?.let { uri ->
-                    AndroidView(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(260.dp),
-                        factory = { ctx: Context ->
-                            VideoView(ctx).apply {
-                                setVideoURI(uri)
-                                setOnPreparedListener { mp -> mp.isLooping = true }
-                                start()
+            item {
+                when (mediaType) {
+                    "image" -> selectedUri?.let { uri ->
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = "Selected image preview",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp)
+                        )
+                    }
+                    "video" -> selectedUri?.let { uri ->
+                        AndroidView(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(260.dp),
+                            factory = { ctx: Context ->
+                                VideoView(ctx).apply {
+                                    setVideoURI(uri)
+                                    setOnPreparedListener { mp -> mp.isLooping = true }
+                                    start()
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
             }
 
-            Text(text = "Status: $status")
+            item {
+                Text(text = "Status: $status")
+            }
 
-            Button(
-                onClick = {
-                    selectedUri?.let { uri ->
-                        scope.launch(Dispatchers.IO) {
-                            isUploading = true
-                            status = "Uploading..."
+            // NEW: Description field
+            item {
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description (Optional)") },
+                    placeholder = { Text("Add details about the violation...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3,
+                    supportingText = { Text("${description.length}/200") }
+                )
+            }
 
-                            try {
-                                val plateNumber = if (mediaType == "image") {
-                                    OCRProcessor.extractPlateFromUri(context, uri)
-                                } else null
+            // NEW: Location capture button
+            item {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (LocationHelper.hasLocationPermission(context)) {
+                                scope.launch(Dispatchers.IO) {
+                                    isCapturingLocation = true
+                                    locationStatus = "Capturing location..."
 
-                                val success = FirebaseHelper.uploadAndSaveViolation(
-                                    context = context,
-                                    fileUri = uri,
-                                    mediaType = mediaType,
-                                    plate = plateNumber ?: ""
-                                )
+                                    val location = LocationHelper.getCurrentLocation(context)
 
-                                withContext(Dispatchers.Main) {
-                                    isUploading = false
-                                    if (success) {
-                                        status = "✅ Uploaded successfully!"
-                                        snackbarHostState.showSnackbar("Upload successful ✅")
-                                        selectedUri = null
-                                        mediaType = "none"
-                                    } else {
-                                        status = "❌ Failed to save violation"
-                                        snackbarHostState.showSnackbar("Failed to save violation ❌")
+                                    withContext(Dispatchers.Main) {
+                                        isCapturingLocation = false
+                                        if (location != null) {
+                                            latitude = location.first
+                                            longitude = location.second
+                                            locationStatus = "Location: ${LocationHelper.formatCoordinates(latitude, longitude)}"
+                                            snackbarHostState.showSnackbar("Location captured")
+                                        } else {
+                                            locationStatus = "Failed to capture location"
+                                            snackbarHostState.showSnackbar("Failed to capture location")
+                                        }
                                     }
                                 }
-                            } catch (e: Exception) {
-                                withContext(Dispatchers.Main) {
-                                    isUploading = false
-                                    status = "❌ Error: ${e.message}"
-                                    snackbarHostState.showSnackbar("Error: ${e.message}")
+                            } else {
+                                locationPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary
+                        ),
+                        enabled = !isCapturingLocation
+                    ) {
+                        Icon(Icons.Default.LocationOn, contentDescription = "Capture Location")
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isCapturingLocation) "Capturing..." else "Capture Location")
+                    }
+
+                    Text(
+                        text = locationStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (latitude != null && longitude != null)
+                            MaterialTheme.colorScheme.primary
+                        else
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            item {
+                Button(
+                    onClick = {
+                        selectedUri?.let { uri ->
+                            scope.launch(Dispatchers.IO) {
+                                isUploading = true
+                                status = "Uploading..."
+
+                                try {
+                                    val plateNumber = if (mediaType == "image") {
+                                        OCRProcessor.extractPlateFromUri(context, uri)
+                                    } else null
+
+                                    // IMPROVED: Now passes description and location
+                                    val success = FirebaseHelper.uploadAndSaveViolation(
+                                        context = context,
+                                        fileUri = uri,
+                                        mediaType = mediaType,
+                                        plate = plateNumber ?: "",
+                                        description = description.take(200),
+                                        latitude = latitude,
+                                        longitude = longitude
+                                    )
+
+                                    withContext(Dispatchers.Main) {
+                                        isUploading = false
+                                        if (success) {
+                                            status = "Uploaded successfully!"
+                                            snackbarHostState.showSnackbar("Upload successful")
+                                            selectedUri = null
+                                            mediaType = "none"
+                                            description = ""
+                                            latitude = null
+                                            longitude = null
+                                            locationStatus = "Location not captured"
+                                        } else {
+                                            status = "Failed to save violation"
+                                            snackbarHostState.showSnackbar("Failed to save violation")
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    withContext(Dispatchers.Main) {
+                                        isUploading = false
+                                        status = "Error: ${e.message}"
+                                        snackbarHostState.showSnackbar("Error: ${e.message}")
+                                    }
                                 }
                             }
                         }
+                    },
+                    enabled = selectedUri != null && !isUploading,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isUploading) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Uploading...")
+                    } else {
+                        Text("Upload")
                     }
-                },
-                enabled = selectedUri != null && !isUploading,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                if (isUploading) {
-                    CircularProgressIndicator(
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Uploading...")
-                } else {
-                    Text("Upload")
                 }
             }
         }
@@ -314,7 +433,7 @@ fun AdminReportViolationScreen(modifier: Modifier = Modifier) {
 @Composable
 fun AdminViolationsListScreen(
     modifier: Modifier = Modifier,
-    refreshTrigger: Int // ✅ new param to handle refresh
+    refreshTrigger: Int // new param to handle refresh
 ) {
     val repository = remember { ViolationRepository() }
     var violations by remember { mutableStateOf<List<Violation>>(emptyList()) }
@@ -336,18 +455,18 @@ fun AdminViolationsListScreen(
                 withContext(Dispatchers.Main) {
                     violations = filtered
                     isLoading = false
-                    if (refresh) snackbarHostState.showSnackbar("🔄 Data refreshed")
+                    if (refresh) snackbarHostState.showSnackbar("Data refreshed")
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    snackbarHostState.showSnackbar("❌ Failed to load data: ${e.message}")
+                    snackbarHostState.showSnackbar("Failed to load data: ${e.message}")
                     isLoading = false
                 }
             }
         }
     }
 
-    // ✅ reload on filter change OR refreshTrigger increment
+    // reload on filter change OR refreshTrigger increment
     LaunchedEffect(selectedFilter, refreshTrigger) {
         isLoading = true
         loadViolations(selectedFilter, refresh = refreshTrigger > 0)
@@ -417,10 +536,10 @@ fun AdminViolationsListScreen(
                                     val success = repository.updateStatus(violation.id, "verified")
                                     withContext(Dispatchers.Main) {
                                         if (success) {
-                                            snackbarHostState.showSnackbar("✅ Verified")
+                                            snackbarHostState.showSnackbar("Verified")
                                             loadViolations(selectedFilter)
                                         } else {
-                                            snackbarHostState.showSnackbar("❌ Failed to update")
+                                            snackbarHostState.showSnackbar("Failed to update")
                                         }
                                     }
                                 }
@@ -430,10 +549,10 @@ fun AdminViolationsListScreen(
                                     val success = repository.updateStatus(violation.id, "rejected")
                                     withContext(Dispatchers.Main) {
                                         if (success) {
-                                            snackbarHostState.showSnackbar("❌ Rejected")
+                                            snackbarHostState.showSnackbar("Rejected")
                                             loadViolations(selectedFilter)
                                         } else {
-                                            snackbarHostState.showSnackbar("❌ Failed to update")
+                                            snackbarHostState.showSnackbar("Failed to update")
                                         }
                                     }
                                 }
